@@ -1,0 +1,16 @@
+from django.urls import include, path
+
+from . import views
+
+
+urlpatterns = [
+    path('', views.home, name='home'),
+    path('api/tasks/', views.task_list_api, name='task_list_api'),
+    path('api/tasks/create/', views.task_create_api, name='task_create_api'),
+    path('api/tasks/<int:task_id>/complete/', views.task_complete_api, name='task_complete_api'),
+    path('api/tasks/<int:task_id>/delete/', views.task_delete_api, name='task_delete_api'),
+
+    # Registration and profile
+    path('accounts/register/', views.register, name='register'),
+    path('accounts/profile/', views.profile, name='profile'),
+]

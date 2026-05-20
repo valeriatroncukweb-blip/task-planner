@@ -1,0 +1,122 @@
+import json
+
+from django.contrib import messages
+from django.contrib.auth import login
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import UserCreationForm
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.dateparse import parse_date
+from django.views.decorators.http import require_http_methods
+
+from .models import Profile, Task
+
+
+def home(request):
+    return render(request, 'tasks/home.html')
+
+
+@require_http_methods(['GET'])
+def task_list_api(request):
+    if request.user.is_authenticated:
+        tasks_qs = Task.objects.filter(owner=request.user).order_by('-id').values('id', 'text', 'date', 'is_completed')
+        tasks = list(tasks_qs)
+        email_verified = getattr(request.user, 'profile', None) and request.user.profile.email_verified
+    else:
+        tasks = []
+        email_verified = False
+
+    return JsonResponse({
+        'tasks': tasks,
+        'authenticated': request.user.is_authenticated,
+        'username': request.user.username if request.user.is_authenticated else None,
+        'email_verified': bool(email_verified),
+    })
+
+
+@require_http_methods(['POST'])
+@login_required
+def task_create_api(request):
+    try:
+        payload = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON.'}, status=400)
+
+    text = (payload.get('text') or '').strip()
+    date = payload.get('date')
+
+    if not text or not date:
+        return JsonResponse({'error': 'Text and date are required.'}, status=400)
+
+    parsed_date = parse_date(date)
+    if parsed_date is None:
+        return JsonResponse({'error': 'Enter a valid date.'}, status=400)
+
+    task = Task.objects.create(text=text, date=parsed_date, owner=request.user)
+    return JsonResponse(
+        {
+            'task': {
+                'id': task.id,
+                'text': task.text,
+                'date': task.date,
+                'is_completed': task.is_completed,
+            }
+        },
+        status=201,
+    )
+
+
+@require_http_methods(['PATCH', 'POST'])
+@login_required
+def task_complete_api(request, task_id):
+    task = get_object_or_404(Task, id=task_id, owner=request.user)
+    task.is_completed = True
+    task.save(update_fields=['is_completed'])
+
+    return JsonResponse(
+        {
+            'task': {
+                'id': task.id,
+                'text': task.text,
+                'date': task.date,
+                'is_completed': task.is_completed,
+            }
+        }
+    )
+
+
+@require_http_methods(['DELETE', 'POST'])
+@login_required
+def task_delete_api(request, task_id):
+    task = get_object_or_404(Task, id=task_id, owner=request.user)
+    task.delete()
+    return JsonResponse({'message': 'Task deleted successfully.'})
+
+
+def register(request):
+    if request.method == 'POST':
+        form = UserCreationForm(request.POST)
+        email = request.POST.get('email', '').strip()
+        if form.is_valid():
+            user = form.save(commit=False)
+            if email:
+                user.email = email
+            user.save()
+
+            profile = getattr(user, 'profile')
+            profile.email_verified = True
+            profile.save()
+
+            login(request, user)
+            messages.success(request, 'Account created successfully. You are signed in.')
+            return redirect('home')
+    else:
+        form = UserCreationForm()
+
+    return render(request, 'registration/register.html', {'form': form})
+
+
+@login_required
+def profile(request):
+    profile = getattr(request.user, 'profile', None)
+    return render(request, 'tasks/profile.html', {'profile': profile})
